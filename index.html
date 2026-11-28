@@ -180,6 +180,8 @@ let camTrack=null,camCaps={},camGen=0;
 function stopCam(){camGen++;camRun=false;camTrack=null;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}if(h5){try{h5.stop().then(()=>h5.clear()).catch(()=>{})}catch(e){}h5=null}const c=$('#cam');if(c){c.classList.add('hide');c.querySelectorAll('video,#h5r,#camctl').forEach(x=>x.remove())}const b=$('#cm');if(b)b.textContent='📷 كاميرا'}
 async function applyAdv(o){if(!camTrack)return false;try{await camTrack.applyConstraints({advanced:[o]});return true}catch(e){return false}}
 async function startCam(){if(camRun)return;const gen=++camGen;const dead=()=>gen!==camGen||!camRun;const c=$('#cam');if(!c)return;c.querySelectorAll('video,#h5r,#camctl').forEach(x=>x.remove());c.classList.remove('hide');camRun=true;$('#cm').textContent='⏹ إيقاف الكاميرا';ac();
+ const bounce=()=>{if(dead())return;try{stopCam()}catch(e){}setTimeout(()=>{if(S.tab==='scan'&&S.sess&&!camRun)startCam()},400)};
+ const watchVid=vv=>{if(!vv)return;let lt=-1,sm=0;const wd=setInterval(()=>{if(dead()){clearInterval(wd);return}if(document.hidden)return;if(vv.readyState<2||vv.paused||vv.ended){clearInterval(wd);bounce();return}const t=vv.currentTime;if(t===lt){if(++sm>=3){clearInterval(wd);bounce()}}else{sm=0;lt=t}},1200)};
  const FM=['code_128','code_39','ean_13','ean_8','upc_a','upc_e','itf','codabar','code_93','qr_code'];
  try{
   let det=null;
@@ -205,15 +207,13 @@ async function startCam(){if(camRun)return;const gen=++camGen;const dead=()=>gen
    const z=$('#czoom');if(z)z.oninput=()=>applyAdv({zoom:parseFloat(z.value)});
    let tor=false;const tb=$('#ctorch');if(tb)tb.onclick=async()=>{tor=!tor;await applyAdv({torch:tor});tb.style.background=tor?'#f59e0b':''};
    v.addEventListener('click',async()=>{if(has('focusMode','single-shot')){await applyAdv({focusMode:'single-shot'});setTimeout(()=>applyAdv({focusMode:has('focusMode','continuous')?'continuous':'single-shot'}),1200)}});
-   let busy=false;const pick=r=>{if(r.length===1)return r[0];const cx=v.videoWidth/2,cy=v.videoHeight/2;let b=r[0],bd=1e18;for(const x of r){const bb=x.boundingBox;const d=bb?Math.hypot(bb.x+bb.width/2-cx,bb.y+bb.height/2-cy):0;if(d<bd){bd=d;b=x}}return b};
-   const tick=()=>{if(dead())return;if(!busy&&v.readyState>=2){busy=true;det.detect(v).then(r=>{if(r.length){const x=pick(r);doScan(x.rawValue,'cam')}}).catch(()=>{}).finally(()=>{busy=false})}
-    if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(tick);else requestAnimationFrame(tick)};
-   tick();
+   let busy=false,detN=0,hangN=0;const mkDet=()=>{try{det=new BarcodeDetector({formats:fm})}catch(e){}};const pick=r=>{if(r.length===1)return r[0];const cx=v.videoWidth/2,cy=v.videoHeight/2;let b=r[0],bd=1e18;for(const x of r){const bb=x.boundingBox;const d=bb?Math.hypot(bb.x+bb.width/2-cx,bb.y+bb.height/2-cy):0;if(d<bd){bd=d;b=x}}return b};const tick=()=>{if(dead())return;if(!busy&&v.readyState>=2&&det){busy=true;const d=det;let settled=false;const to=setTimeout(()=>{if(settled)return;settled=true;busy=false;hangN++;if(hangN>=3)bounce();else mkDet()},1500);d.detect(v).then(r=>{if(settled)return;try{if(r.length){const x=pick(r);doScan(x.rawValue,'cam')}}catch(e){}}).catch(()=>{}).finally(()=>{if(settled)return;settled=true;clearTimeout(to);busy=false;hangN=0;if(++detN>=250){detN=0;mkDet()}})} if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(tick);else requestAnimationFrame(tick)};
+   tick();watchVid(v);
   }else{
    if(dead())return;const d=document.createElement('div');d.id='h5r';c.prepend(d);
    const F=window.Html5QrcodeSupportedFormats;const fmts=F?[F.CODE_128,F.CODE_39,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.ITF,F.CODABAR,F.CODE_93,F.QR_CODE].filter(x=>x!==undefined):undefined;
    h5=new Html5Qrcode('h5r',{verbose:false,formatsToSupport:fmts,useBarCodeDetectorIfSupported:true});
-   await h5.start({facingMode:'environment'},{fps:25,disableFlip:true,qrbox:(w,hh)=>({width:Math.floor(w*0.9),height:Math.floor(hh*0.6)}),videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080},focusMode:'continuous',frameRate:{ideal:30}}},t=>doScan(t,'cam'),()=>{});if(dead()){try{await h5.stop();h5.clear()}catch(e){}h5=null}
+   await h5.start({facingMode:'environment'},{fps:10,disableFlip:true,qrbox:(w,hh)=>({width:Math.floor(w*0.9),height:Math.floor(hh*0.6)}),videoConstraints:{facingMode:'environment',width:{ideal:1280},height:{ideal:720},focusMode:'continuous',frameRate:{ideal:24}}},t=>{try{doScan(t,'cam')}catch(e){}},()=>{});if(dead()){try{await h5.stop();h5.clear()}catch(e){}h5=null}else watchVid(c.querySelector('#h5r video'))
   }
  }catch(e){stopCam();$('#last').className='bad';$('#last').innerHTML='<div class="nm">تعذر تشغيل الكاميرا</div><div class="muted">اسمح للتطبيق بالكاميرا من إعدادات المتصفح (الموقع > الأذونات).</div>'}}
 /* review view */
